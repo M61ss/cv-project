@@ -10,12 +10,12 @@ wandb_project_name = "SwinTransformer - ETE"
 wandb_config = {
     "dataset": "IREye4Task",
     'architecture': 'Swin Transformer',
-    'input_channels': 5,    # [Batch_size, Channels, Frames, Height, Width]
+    'input_channels': 3,    # [Batch_size, Channels, Frames, Height, Width]
     'output_classes': 2,
     'batch_size': 4,
     'learning_rate': 1e-4,
     'dropout': 0.5,
-    "epoches": 10,
+    "epoches": 15,
     'weight_decay': 0.05
 }
 

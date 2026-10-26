@@ -48,7 +48,8 @@ num_epochs = run.config['epoches']
 
 for epoch in range(num_epochs):
     # --- FASE DI TRAINING ---
-    model.train()
+    model.eval()
+    model.head.train()
     running_loss = 0.0
     correct_train = 0
     total_train = 0
