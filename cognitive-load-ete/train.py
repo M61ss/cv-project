@@ -20,12 +20,13 @@ val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_w
 weights = Swin3D_T_Weights.DEFAULT
 model = swin3d_t(weights=weights)
 
-for param in model.parameters():
-    param.requires_grad = False
+# Congela tutti i pesi estrattori di feature
+#for param in model.parameters():
+    #param.requires_grad = False
 
 num_features = model.head.in_features
 model.head = nn.Sequential(
-    torch.nn.Dropout(p=run.config['dropout']),
+    #torch.nn.Dropout(p=run.config['dropout']),
     nn.Linear(num_features, run.config['output_classes'])
 )
 
@@ -37,7 +38,7 @@ criterion = nn.CrossEntropyLoss()
 # Assegniamo un LR intero alla head nuova, e un LR 10 volte più piccolo alla backbone pre-addestrata
 base_lr = run.config['learning_rate']
 optimizer = optim.AdamW([
-    #{'params': model.features.parameters(), 'lr': base_lr * 0.1},
+    {'params': model.features.parameters(), 'lr': base_lr * 0.1},
     {'params': model.head.parameters(), 'lr': base_lr}
 ], weight_decay=run.config['weight_decay'])
 
@@ -48,8 +49,9 @@ num_epochs = run.config['epoches']
 
 for epoch in range(num_epochs):
     # --- FASE DI TRAINING ---
-    model.eval()
-    model.head.train()
+    #model.eval()
+    #model.head.train()
+    model.train()
     running_loss = 0.0
     correct_train = 0
     total_train = 0

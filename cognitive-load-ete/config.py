@@ -13,10 +13,10 @@ wandb_config = {
     'input_channels': 3,    # [Batch_size, Channels, Frames, Height, Width]
     'output_classes': 2,
     'batch_size': 4,
-    'learning_rate': 1e-4,
+    'learning_rate': 1e-3,
     'dropout': 0.5,
     "epoches": 15,
-    'weight_decay': 0.05
+    'weight_decay': 0.00
 }
 
 run = wandb.init(project=wandb_project_name, config=wandb_config)
