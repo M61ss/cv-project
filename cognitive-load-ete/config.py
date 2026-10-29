@@ -15,7 +15,7 @@ wandb_config = {
     'batch_size': 4,
     'learning_rate': 1e-3,
     'dropout': 0.5,
-    "epoches": 15,
+    "epoches": 20,
     'weight_decay': 0.00
 }
 
