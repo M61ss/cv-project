@@ -24,7 +24,7 @@ if __name__ == "__main__":
         "frame_stride": 4,
         "min_frames": 16,
         'architecture': 'MIL-Attn-LSTM',
-        'input_dim': 1,
+        'input_dim': 3,
         'output_dim': 1,
         'hidden_dim': 16,
         'num_layers': 4,

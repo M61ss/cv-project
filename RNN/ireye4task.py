@@ -46,14 +46,15 @@ def resize_with_padding(image, target_size):
     )
 
 
-def pupil_eq_diameter(landmarks):
+def pupil_features(landmarks):
     """Geometric mean of the axes of the ellipse fitted on the pupil landmarks (NaN if invalid)."""
     lm = np.asarray(landmarks, dtype=np.float32)
     points = np.stack([lm[:num_landmarks], lm[num_landmarks:2 * num_landmarks]], axis=1)[pupil_indices]
     if not np.isfinite(points).all():
-        return 0.0
-    _, axes, _ = cv2.fitEllipse(points)
-    return float(np.sqrt(axes[0] * axes[1]))
+        return 0.0, 0.0
+    (xc, yc), axes, _ = cv2.fitEllipse(points)
+    eq_diameter = float(np.sqrt(axes[0] * axes[1]))
+    return xc, yc, eq_diameter
 
 
 def find_task_segments(blocks, is_task):
@@ -249,7 +250,7 @@ class IREye4Task(Dataset):
                 if len(rows) < self.min_frames:
                     continue
 
-                diameters = np.array([pupil_eq_diameter(landmarks[r]) for r in rows], dtype=np.float32)
+                p_features = np.array([pupil_features(landmarks[r]) for r in rows], dtype=np.float32)
                 self.samples.append({
                     "subject": subject_id,
                     "block": block,
@@ -258,7 +259,7 @@ class IREye4Task(Dataset):
                     "num_instances": math.ceil(len(rows) / self.instance_length),
                     "frame_dir": frame_dir,
                     "frame_indices": frame_indices[rows],
-                    "diameters": diameters,
+                    "p_features": p_features,
                 })
 
         if self.subject_ids is not None:
@@ -273,14 +274,14 @@ class IREye4Task(Dataset):
         """Return one bag.
 
         video:      (K, C, m, H, W), or an empty tensor if load_frames=False
-        diameters:  (K, m, 1)
+        p_features:  (K, m, 1)
         frame_mask: (K, m), True on real frames, False on padding
         label:      int, one per bag
         """
         sample = self.samples[idx]
         m = self.instance_length
-        diameters = torch.from_numpy(sample["diameters"]).unsqueeze(-1)            # (T, 1)
-        diameters, frame_mask = split_into_instances(diameters, m)                  # (K, m, 1), (K, m)
+        p_features = torch.from_numpy(sample["p_features"])                         # (T, n)
+        p_features, frame_mask = split_into_instances(p_features, m)                # (K, m, n), (K, m)
         label = torch.tensor(sample["label"])
         video_tensor = torch.empty(0)
 
@@ -305,7 +306,7 @@ class IREye4Task(Dataset):
             video_tensor, _ = split_into_instances(video_tensor, m)                    # (K, m, C, H, W)
             video_tensor = video_tensor.permute(0, 2, 1, 3, 4)                         # (K, C, m, H, W)
 
-        return video_tensor, diameters, frame_mask, label
+        return video_tensor, p_features, frame_mask, label
 
 
 def mil_collate(batch):
@@ -313,23 +314,23 @@ def mil_collate(batch):
 
     Returns:
       videos:        (B, K, C, m, H, W), or an empty tensor if frames are not loaded
-      diameters:     (B, K, m, 1)
+      p_features:     (B, K, m, 1)
       labels:        (B,) one label per bag
       frame_mask:    (B, K, m), True on real frames
       instance_mask: (B, K), True on real instances (False on instances added to fill the batch)
     """
-    videos, diameters, frame_masks, labels = zip(*batch)
-    num_instances = torch.tensor([d.shape[0] for d in diameters])
-    diameters = pad_sequence(diameters, batch_first=True)
+    videos, p_features, frame_masks, labels = zip(*batch)
+    num_instances = torch.tensor([d.shape[0] for d in p_features])
+    p_features = pad_sequence(p_features, batch_first=True)
     frame_mask = pad_sequence(frame_masks, batch_first=True, padding_value=False)
-    instance_mask = torch.arange(diameters.shape[1])[None, :] < num_instances[:, None]
+    instance_mask = torch.arange(p_features.shape[1])[None, :] < num_instances[:, None]
     labels = torch.tensor(labels, dtype=torch.long)
 
     if videos[0].numel() == 0:
         videos = torch.empty(0)
     else:
         videos = pad_sequence(videos, batch_first=True)
-    return videos, diameters, labels, frame_mask, instance_mask
+    return videos, p_features, labels, frame_mask, instance_mask
 
 
 def get_subject_splits():
