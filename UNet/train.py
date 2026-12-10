@@ -10,7 +10,7 @@ from monai.losses import DiceLoss
 from monai.metrics import DiceMetric
 import wandb
 
-from openeds import train_dl, val_dl, test_dl
+from datasets.openeds import train_dl, val_dl, test_dl
 from earlystopper import EarlyStopping
 
 if __name__ == "__main__":
