@@ -10,7 +10,7 @@ from torch.optim import Adam
 import wandb
 
 from transformer import TransformerClassifier
-from dataset import train_dataset, val_dataset, test_dataset, ds_config
+from classification.transformer.dataset import train_dataset, val_dataset, test_dataset, ds_config
 from earlystopper import EarlyStopping
 
 
