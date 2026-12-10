@@ -1,6 +1,5 @@
 import math
 import re
-import time
 import warnings
 from pathlib import Path
 
@@ -36,7 +35,8 @@ def resize_with_padding(image, target_size):
     h, w = image.shape[:2]
     scale = min(target_w / w, target_h / h)
     interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-    image = cv2.resize(image, (round(w * scale), round(h * scale)), interpolation=interpolation)
+    image = cv2.resize(
+        image, (round(w * scale), round(h * scale)), interpolation=interpolation)
 
     pad_h, pad_w = target_h - image.shape[0], target_w - image.shape[1]
     top, left = pad_h // 2, pad_w // 2
@@ -49,7 +49,8 @@ def resize_with_padding(image, target_size):
 def pupil_features(landmarks):
     """Geometric mean of the axes of the ellipse fitted on the pupil landmarks (NaN if invalid)."""
     lm = np.asarray(landmarks, dtype=np.float32)
-    points = np.stack([lm[:num_landmarks], lm[num_landmarks:2 * num_landmarks]], axis=1)[pupil_indices]
+    points = np.stack(
+        [lm[:num_landmarks], lm[num_landmarks:2 * num_landmarks]], axis=1)[pupil_indices]
     if not np.isfinite(points).all():
         return 0.0, 0.0
     (xc, yc), axes, _ = cv2.fitEllipse(points)
@@ -133,7 +134,8 @@ class IREye4Task(Dataset):
         transform=None,
     ):
         self.dataset_dir = Path(dataset_dir)
-        self.subject_ids = {str(subject) for subject in subject_ids} if subject_ids is not None else None
+        self.subject_ids = {
+            str(subject) for subject in subject_ids} if subject_ids is not None else None
         if group_by not in ("trial", "block"):
             raise ValueError("group_by must be 'trial' or 'block'")
         self.group_by = group_by
@@ -152,9 +154,11 @@ class IREye4Task(Dataset):
         self.samples = []
 
         if self.frame_stride <= 0 or self.min_frames <= 0 or self.instance_length <= 0:
-            raise ValueError("frame_stride, min_frames and instance_length must be positive")
+            raise ValueError(
+                "frame_stride, min_frames and instance_length must be positive")
         if not self.dataset_dir.is_dir():
-            raise FileNotFoundError(f"Dataset directory does not exist: {self.dataset_dir}")
+            raise FileNotFoundError(
+                f"Dataset directory does not exist: {self.dataset_dir}")
 
         self._index_dataset()
 
@@ -177,7 +181,8 @@ class IREye4Task(Dataset):
         if frame_count == 0:
             raise ValueError(f"No frame_*.jpg images found in {frame_dir}")
         if frame_count != max_index + 1:
-            raise ValueError(f"Frame files in {frame_dir} are not a continuous sequence from frame 0")
+            raise ValueError(
+                f"Frame files in {frame_dir} are not a continuous sequence from frame 0")
         return frame_count
 
     def _index_dataset(self):
@@ -192,17 +197,22 @@ class IREye4Task(Dataset):
                 continue
 
             eye_name = frame_dir.name.split("_")[0]
-            annotation_path = self.dataset_dir / f"{eye_name}_sub{subject_id}.txt"
+            annotation_path = self.dataset_dir / \
+                f"{eye_name}_sub{subject_id}.txt"
             if not annotation_path.is_file():
-                raise FileNotFoundError(f"Missing frame timestamps: {annotation_path}")
+                raise FileNotFoundError(
+                    f"Missing frame timestamps: {annotation_path}")
 
             task_df = pd.read_csv(csv_path)
             if task_df.shape[1] < 2:
-                raise ValueError(f"Expected task block and action columns in {csv_path}")
+                raise ValueError(
+                    f"Expected task block and action columns in {csv_path}")
 
-            annotations = pd.read_csv(annotation_path, sep=r"\s+", skiprows=1, header=None)
+            annotations = pd.read_csv(
+                annotation_path, sep=r"\s+", skiprows=1, header=None)
             timestamps = annotations.iloc[:, 0].to_numpy(dtype=np.float64)
-            landmarks = annotations.drop(columns=[0, 1]).to_numpy(dtype=np.float32)
+            landmarks = annotations.drop(
+                columns=[0, 1]).to_numpy(dtype=np.float32)
             if landmarks.shape[1] != 2 * num_landmarks:
                 raise ValueError(
                     f"Expected {2 * num_landmarks} landmark columns in {annotation_path}, found {landmarks.shape[1]}"
@@ -212,22 +222,27 @@ class IREye4Task(Dataset):
                     f"Task rows ({len(task_df)}) do not match timestamp rows ({len(timestamps)}) for subject {subject_id}"
                 )
             if not np.isfinite(timestamps).all():
-                raise ValueError(f"Non-finite frame timestamp in {annotation_path}")
+                raise ValueError(
+                    f"Non-finite frame timestamp in {annotation_path}")
 
             frame_indices = np.rint(timestamps * frame_rate).astype(np.int64)
             if (frame_indices < 0).any() or (np.abs(timestamps * frame_rate - frame_indices) > 0.1).any():
-                raise ValueError(f"Frame timestamps do not map to frame indices in {annotation_path}")
+                raise ValueError(
+                    f"Frame timestamps do not map to frame indices in {annotation_path}")
 
             frame_count = self._get_frame_count(frame_dir)
             if (frame_indices >= frame_count).any():
-                raise ValueError(f"Timestamp references a missing frame in {frame_dir} (frame count: {frame_count})")
+                raise ValueError(
+                    f"Timestamp references a missing frame in {frame_dir} (frame count: {frame_count})")
 
             found_subjects.add(subject_id)
             blocks = task_df.iloc[:, 0].astype(str).str.strip().to_numpy()
             actions = task_df.iloc[:, 1].astype(str).str.strip().to_numpy()
-            is_task = np.array([action in task_actions.get(block, ()) for block, action in zip(blocks, actions)])
+            is_task = np.array([action in task_actions.get(block, ())
+                               for block, action in zip(blocks, actions)])
             if self.only_cognitive:
-                is_task &= np.array([block.startswith("cog") for block in blocks])
+                is_task &= np.array([block.startswith("cog")
+                                    for block in blocks])
 
             trials = find_task_segments(blocks, is_task)
             for start, end in trials:
@@ -245,12 +260,14 @@ class IREye4Task(Dataset):
 
             for group in groups:
                 block = blocks[group[0][0]]
-                task_rows = np.concatenate([np.arange(start, end) for start, end in group])
+                task_rows = np.concatenate(
+                    [np.arange(start, end) for start, end in group])
                 rows = task_rows[::self.frame_stride]
                 if len(rows) < self.min_frames:
                     continue
 
-                p_features = np.array([pupil_features(landmarks[r]) for r in rows], dtype=np.float32)
+                p_features = np.array([pupil_features(landmarks[r])
+                                      for r in rows], dtype=np.float32)
                 self.samples.append({
                     "subject": subject_id,
                     "block": block,
@@ -265,7 +282,8 @@ class IREye4Task(Dataset):
         if self.subject_ids is not None:
             missing = self.subject_ids - found_subjects
             if missing:
-                raise ValueError(f"Subjects not found in {self.dataset_dir}: {sorted(missing)}")
+                raise ValueError(
+                    f"Subjects not found in {self.dataset_dir}: {sorted(missing)}")
 
     def __len__(self):
         return len(self.samples)
@@ -280,8 +298,10 @@ class IREye4Task(Dataset):
         """
         sample = self.samples[idx]
         m = self.instance_length
-        p_features = torch.from_numpy(sample["p_features"])                         # (T, n)
-        p_features, frame_mask = split_into_instances(p_features, m)                # (K, m, n), (K, m)
+        p_features = torch.from_numpy(
+            sample["p_features"])                         # (T, n)
+        p_features, frame_mask = split_into_instances(
+            p_features, m)                # (K, m, n), (K, m)
         label = torch.tensor(sample["label"])
         video_tensor = torch.empty(0)
 
@@ -296,15 +316,19 @@ class IREye4Task(Dataset):
                     gray = resize_with_padding(gray, self.target_size)
                 frames.append(gray)
 
-            video_tensor = torch.from_numpy(np.stack(frames)).to(torch.float32).unsqueeze(1) / 255.0
+            video_tensor = torch.from_numpy(np.stack(frames)).to(
+                torch.float32).unsqueeze(1) / 255.0
             if self.rgb_format:
                 video_tensor = video_tensor.repeat(1, 3, 1, 1)
             if self.transform:
                 video_tensor = self.transform(video_tensor)
-            video_tensor = self.normalize(video_tensor)                                # (T, C, H, W)
+            # (T, C, H, W)
+            video_tensor = self.normalize(video_tensor)
             # Padding frames are 0 after normalization, i.e. the normalization mean.
-            video_tensor, _ = split_into_instances(video_tensor, m)                    # (K, m, C, H, W)
-            video_tensor = video_tensor.permute(0, 2, 1, 3, 4)                         # (K, C, m, H, W)
+            video_tensor, _ = split_into_instances(
+                video_tensor, m)                    # (K, m, C, H, W)
+            video_tensor = video_tensor.permute(
+                0, 2, 1, 3, 4)                         # (K, C, m, H, W)
 
         return video_tensor, p_features, frame_mask, label
 
@@ -322,8 +346,10 @@ def mil_collate(batch):
     videos, p_features, frame_masks, labels = zip(*batch)
     num_instances = torch.tensor([d.shape[0] for d in p_features])
     p_features = pad_sequence(p_features, batch_first=True)
-    frame_mask = pad_sequence(frame_masks, batch_first=True, padding_value=False)
-    instance_mask = torch.arange(p_features.shape[1])[None, :] < num_instances[:, None]
+    frame_mask = pad_sequence(
+        frame_masks, batch_first=True, padding_value=False)
+    instance_mask = torch.arange(p_features.shape[1])[
+        None, :] < num_instances[:, None]
     labels = torch.tensor(labels, dtype=torch.long)
 
     if videos[0].numel() == 0:
@@ -341,65 +367,12 @@ def get_subject_splits():
     return train_subjects, val_subjects, test_subjects
 
 
-DATASET_PATH = "/work/cvcs2026/LZMM/IREye4Task"
-
-
-def get_dataloaders(
-    dataset_path=DATASET_PATH,
-    group_by="block",
-    frame_stride=5,
-    min_frames=1,
-    instance_length=32,
-    load_frames=False,
-    only_cognitive=False,
-    batch_size=1,
-    num_workers=4,
-    verbose=True,
-):
-    """Build train/val/test datasets and DataLoaders. Returns (train_dl, val_dl, test_dl)."""
-    start_time = time.perf_counter()
-    train_subs, val_subs, test_subs = get_subject_splits()
-
-    train_transforms = v2.Compose([
-        v2.RandomResizedCrop(size=(224, 224), scale=(0.85, 1.0), ratio=(1.0, 1.0), antialias=True),
-        v2.RandomHorizontalFlip(p=0.5),
-        v2.ColorJitter(brightness=0.2, contrast=0.2),
-    ])
-    val_test_transforms = v2.Compose([
-        v2.Resize((224, 224), antialias=True),
-    ])
-
-    common = dict(
-        dataset_dir=dataset_path,
-        group_by=group_by,
-        frame_stride=frame_stride,
-        min_frames=min_frames,
-        instance_length=instance_length,
-        load_frames=load_frames,
-        only_cognitive=only_cognitive,
-        rgb_format=True,
-    )
-    train_dataset = IREye4Task(subject_ids=train_subs, transform=train_transforms, **common)
-    val_dataset = IREye4Task(subject_ids=val_subs, transform=val_test_transforms, **common)
-    test_dataset = IREye4Task(subject_ids=test_subs, transform=val_test_transforms, **common)
-
-    loader_args = dict(batch_size=batch_size, num_workers=num_workers, collate_fn=mil_collate)
-    train_dl = DataLoader(train_dataset, shuffle=True, **loader_args)
-    val_dl = DataLoader(val_dataset, **loader_args)
-    test_dl = DataLoader(test_dataset, **loader_args)
-
-    if verbose:
-        print(f"Dataset loaded in {time.perf_counter() - start_time:.3f} s")
-        for name, ds in (("Train", train_dataset), ("Validation", val_dataset), ("Test", test_dataset)):
-            lengths = [len(s["frame_indices"]) for s in ds.samples]
-            bags = [s["num_instances"] for s in ds.samples]
-            print(f"{name}: {len(ds)} bags, frames per bag min/median/max = "
-                  f"{min(lengths)}/{int(np.median(lengths))}/{max(lengths)}, "
-                  f"instances of {instance_length} frames per bag min/median/max = "
-                  f"{min(bags)}/{int(np.median(bags))}/{max(bags)}")
-
-    return train_dl, val_dl, test_dl
-
-
-if __name__ == "__main__":
-    get_dataloaders(group_by="trial")
+train_transforms = v2.Compose([
+    v2.RandomResizedCrop(size=(224, 224), scale=(
+        0.85, 1.0), ratio=(1.0, 1.0), antialias=True),
+    v2.RandomHorizontalFlip(p=0.5),
+    v2.ColorJitter(brightness=0.2, contrast=0.2),
+])
+val_test_transforms = v2.Compose([
+    v2.Resize((224, 224), antialias=True),
+])
