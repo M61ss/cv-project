@@ -1,0 +1,89 @@
+# cv-project — `mattia` branch
+
+A short guide to running the scripts in this branch.
+
+## Requirements
+
+- Python 3.9 or later
+- A CUDA-capable GPU (recommended; the scripts fall back to the CPU automatically)
+- A [Weights & Biases](https://wandb.ai) account: every training script logs its runs there
+- MATLAB, only to run `colet-dumper.m`
+
+Install the Python dependencies:
+
+```bash
+pip install torch torchvision torchcodec monai wandb scikit-learn pandas numpy opencv-python joblib
+```
+
+To use the notebooks, also install:
+
+```bash
+pip install jupyter matplotlib
+```
+
+Then log in to Weights & Biases once:
+
+```bash
+wandb login
+```
+
+## Dataset paths
+
+The dataset paths are hard-coded. Before running anything, edit them to point to your local copies:
+
+| Dataset | File | Variable |
+|---------|------|----------|
+| OpenEDS | `datasets/openeds.py` | `data_dir` |
+| IREye4Task | `video2frame.py` | `data_dir` |
+| IREye4Task | `classification/rnn/train.py` | `dataset_dir` in `dataset_config` |
+| IREye4Task | `classification/transformer/dataset.py` | `dataset_path` |
+| COLET | `datasets/colet.py` | `colet_path` |
+
+## Data preparation
+
+Two datasets need a preprocessing step before training.
+
+**IREye4Task**: extract the frames from the `.mp4` videos. For each video, the script creates a folder with the same name, containing the frames as `frame_XXXXXX.jpg`:
+
+```bash
+python3 video2frame.py
+```
+
+**COLET**: run `colet-dumper.m` in MATLAB from the folder containing `data_v3.mat`. It exports the data to CSV files (`subject_info.csv`, `gaze_dataset.csv`, `pupil_dataset.csv`, `blinks_dataset.csv`, `annotation_dataset.csv`). Move them into the folder set as `colet_path`.
+
+## Running the scripts
+
+Run all commands from the root of the repository, launching each script as a module:
+
+| Task | Model | Dataset | Command |
+|------|-------|---------|---------|
+| Segmentation | UNet | OpenEDS | `python3 -m segmentation.unet.train` |
+| Classification | LSTM (MIL) | IREye4Task | `python3 -m classification.rnn.train` |
+| Classification | Transformer | IREye4Task | `python3 -m classification.transformer.train` |
+| Regression | k-NN regressor | COLET | `python3 -m regressor.regressor` |
+
+The hyperparameters are defined in the `config` dictionary at the beginning of each training script.
+
+> [!NOTE]
+> The regressor saves the trained model to `regressor/weights/cload.pkl`. Create the folder before running the script:
+>
+> ```bash
+> mkdir -p regressor/weights
+> ```
+
+## Notebooks
+
+| Notebook | Purpose |
+|----------|---------|
+| `openEDS-inspector.ipynb` | Exploration of the OpenEDS dataset |
+| `ireye-inspector.ipynb` | Exploration of the IREye4Task dataset |
+| `colet-inspector.ipynb` | Exploration of the COLET dataset |
+| `segmentation/unet/plots.ipynb` | Plots of the UNet results |
+
+## Troubleshooting
+
+If the Hugging Face `datasets` package is installed in the same environment, Python may import it instead of the local `datasets` folder. In that case, run the scripts in an environment without it, or uninstall it:
+
+```bash
+pip uninstall datasets
+```
