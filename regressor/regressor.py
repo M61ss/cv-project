@@ -6,7 +6,7 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, mean_square
 
 import joblib
 
-from dataset import X_train, X_test, y_train, y_test
+from regressor.colet import X_train, X_test, y_train, y_test
 
 
 def evaluate_regressor(model, x_test, y_test, binary=True):
