@@ -12,8 +12,8 @@ from torch.optim import Adam
 from torch.utils.data import DataLoader
 import wandb
 
-from ireye4task import get_subject_splits, IREye4Task, train_transforms, val_test_transforms, mil_collate
-from lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
+from datasets.ireye4task import get_subject_splits, IREye4Task, train_transforms, val_test_transforms, mil_collate
+from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
 from earlystopper import EarlyStopping
 
 
