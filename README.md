@@ -34,7 +34,7 @@ The dataset paths are hard-coded. Before running anything, edit them to point to
 | Dataset | File | Variable |
 |---------|------|----------|
 | OpenEDS | `datasets/openeds.py` | `data_dir` |
-| IREye4Task | `video2frame.py` | `data_dir` |
+| IREye4Task | `utilities/video2frame.py` | `data_dir` |
 | IREye4Task | `datasets/ireye4task.py` | `DATASET_DIR` |
 | COLET | `datasets/colet.py` | `colet_path` |
 
@@ -45,7 +45,7 @@ Two datasets need a preprocessing step before training.
 **IREye4Task**: extract the frames from the `.mp4` videos. For each video, the script creates a folder with the same name, containing the frames as `frame_XXXXXX.jpg`:
 
 ```bash
-python3 video2frame.py
+python3 -m utilities.video2frame
 ```
 
 **COLET**: run `colet-dumper.m` in MATLAB from the folder containing `data_v3.mat`. It exports the data to CSV files (`subject_info.csv`, `gaze_dataset.csv`, `pupil_dataset.csv`, `blinks_dataset.csv`, `annotation_dataset.csv`). Move them into the folder set as `colet_path`.

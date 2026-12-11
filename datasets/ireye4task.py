@@ -193,7 +193,7 @@ class IREye4Task(Dataset):
             path = frame_dir / f'frame_{frame:06d}.jpg'
             image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if image is None:
-                raise FileNotFoundError(f'Missing frame {path}: run video2frame.py')
+                raise FileNotFoundError(f'Missing frame {path}: run utilities/video2frame.py')
             images.append(image)
         video = torch.from_numpy(np.stack(images)).unsqueeze(1).float() / 255  # (T, 1, H, W)
         if self.transform is not None:
