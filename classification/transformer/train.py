@@ -1,5 +1,6 @@
 import logging
 import sys
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
@@ -15,52 +16,95 @@ from datasets.ireye4task import IREye4Task, TRAIN_SUBJECTS, VAL_SUBJECTS, TEST_S
 from utilities.earlystopper import EarlyStopping
 
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-# One clip of 32 frames every 160 frames, one every 5 frames, inside each action
-ds_config = dict(
-    modality='pupil',
-    pupil_features=['diameter'],    # any of 'x', 'y', 'diameter': d_model is their number
-    group_by='action',
-    num_frames=32,
-    frame_stride=5,
-    clip_stride=160,
+
+@dataclass(frozen=True)
+class Config:
+    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    dataset: str = 'IREye4Task'
+    architecture: str = 'Vanilla TC CLS + Pos'
+    # Dataset: one clip of num_frames frames every clip_stride frames, one every frame_stride, inside each action
+    modality: str = 'pupil'
+    pupil_features: tuple[str, ...] = ('diameter',)  # any of 'x', 'y', 'diameter': d_model is their number
+    group_by: str = 'action'
+    num_frames: int = 32
+    frame_stride: int = 5
+    clip_stride: int = 160
+    batch_size: int = 1
+    # Model
+    num_classes: int = 1
+    n_head: int = 1             # must divide d_model = len(pupil_features)
+    num_layers: int = 4         # before the dataclass the config said 1, but the model always used 4
+    max_len: int = 64           # longest sequence of the positional embedding, at least num_frames
+    # Training
+    learning_rate: float = 1e-4
+    num_epochs: int = 50
+    early_stop_patience: int = 7
+    early_stop_delta: float = 0.001
+
+
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+config = Config()
+
+train_dataset = DataLoader(
+    IREye4Task(
+        TRAIN_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        clip_stride=config.clip_stride,
+    ),
+    batch_size=config.batch_size,
+    shuffle=True,
 )
-train_dataset = DataLoader(IREye4Task(TRAIN_SUBJECTS, **ds_config), batch_size=1, shuffle=True)
-val_dataset = DataLoader(IREye4Task(VAL_SUBJECTS, **ds_config), batch_size=1)
-test_dataset = DataLoader(IREye4Task(TEST_SUBJECTS, **ds_config), batch_size=1)
+val_dataset = DataLoader(
+    IREye4Task(
+        VAL_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        clip_stride=config.clip_stride,
+    ),
+    batch_size=config.batch_size,
+)
+test_dataset = DataLoader(
+    IREye4Task(
+        TEST_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        clip_stride=config.clip_stride,
+    ),
+    batch_size=config.batch_size,
+)
 
 wandb.login()
 wandb_project_name = "Transformer Head"
-config = {
-    "dataset": "IREye4Task",
-    'architecture': 'Vanilla TC CLS + Pos',
-    'd_model': len(ds_config['pupil_features']),
-    'num_classes': 1,
-    'n_head': 1,
-    'num_layers': 1,
-    'learning_rate': 1e-4,
-    "num_epoches": 50
-}
-run = wandb.init(project=wandb_project_name, config=(config | ds_config))
+run = wandb.init(project=wandb_project_name, config=asdict(config))
 
 logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
 print('Device:', device)
 
 model = TransformerClassifier(
-    d_model=config['d_model'],
-    nhead=config['n_head'],
-    num_classes=config['num_classes'],
-    max_len=64
+    d_model=len(config.pupil_features),     # one input per pupil feature
+    nhead=config.n_head,
+    num_classes=config.num_classes,
+    num_layers=config.num_layers,
+    max_len=config.max_len
 ).to(device)
 
-num_epochs = config['num_epoches']
-lr = config['learning_rate']
+num_epochs = config.num_epochs
 
 loss_fn = nn.BCEWithLogitsLoss().to(device)
-opt = Adam(model.parameters(), lr=lr)
-early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
+opt = Adam(model.parameters(), lr=config.learning_rate)
+early_stop = EarlyStopping(delta=config.early_stop_delta, patience=config.early_stop_patience, verbose=True)
 
 # Weights are saved in classification/transformer/checkpoints, wherever the script is launched from
 WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'

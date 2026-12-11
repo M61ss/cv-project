@@ -1,6 +1,7 @@
 from math import ceil
 import logging
 import sys
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import torch
@@ -14,22 +15,31 @@ import wandb
 from datasets.openeds import train_dl, val_dl, test_dl
 from utilities.earlystopper import EarlyStopping
 
+
+@dataclass(frozen=True)
+class Config:
+    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    dataset: str = 'OpenEDS-blur-augmented'
+    architecture: str = 'UNet'
+    # Model
+    input_channels: int = 1
+    output_channels: int = 4
+    channels: tuple[int, ...] = (8, 16, 32, 64, 128)
+    strides: tuple[int, ...] = (2, 2, 2, 2)
+    num_res_units: int = 3
+    dropout: float = 0.4
+    # Training
+    learning_rate: float = 1e-4
+    num_epochs: int = 100
+    early_stop_patience: int = 10
+    early_stop_delta: float = 0.001
+
+
 if __name__ == "__main__":
     wandb.login()
     wandb_project_name = "UNet"
-    config = {
-        "dataset": "OpenEDS-blur-augmented",
-        'architecture': 'UNet',
-        'input_channels': 1,
-        'output_channels': 4,
-        'channels': (8, 16, 32, 64, 128),
-        'strides': (2, 2, 2, 2),
-        'num_res_units': 3,
-        'dropout': 0.4,
-        'learning_rate': 1e-4,
-        "epoches": 100
-    }
-    run = wandb.init(project=wandb_project_name, config=config)
+    config = Config()
+    run = wandb.init(project=wandb_project_name, config=asdict(config))
 
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)
     monai.config.print_config()
@@ -38,19 +48,19 @@ if __name__ == "__main__":
 
     model = UNet(
         spatial_dims=2,
-        in_channels=config['input_channels'],
-        out_channels=config['output_channels'],
-        channels=config['channels'],
-        strides=config['strides'],
-        num_res_units=config['num_res_units'],
-        dropout=config['dropout']
+        in_channels=config.input_channels,
+        out_channels=config.output_channels,
+        channels=config.channels,
+        strides=config.strides,
+        num_res_units=config.num_res_units,
+        dropout=config.dropout
     ).to(device)
 
     loss_fun = DiceLoss(
         softmax=True
     )
 
-    optimizer = Adam(model.parameters(), lr=config['learning_rate'])
+    optimizer = Adam(model.parameters(), lr=config.learning_rate)
 
     # Weights are saved in segmentation/unet/checkpoints, wherever the script is launched from
     WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
@@ -59,11 +69,11 @@ if __name__ == "__main__":
     best_val_loss = float('inf')
     best_val_loss_epoch = -1
 
-    early_stop = EarlyStopping(delta=0.001, patience=10, verbose=True)
+    early_stop = EarlyStopping(delta=config.early_stop_delta, patience=config.early_stop_patience, verbose=True)
 
-    for epoch in range(config['epoches']):
+    for epoch in range(config.num_epochs):
         print("=" * 20)
-        print(f"EPOCH {epoch + 1}/{config['epoches']}")
+        print(f"EPOCH {epoch + 1}/{config.num_epochs}")
                 
         train_num_batches = ceil(len(train_dl.dataset) / float(train_dl.batch_size))
         val_num_batches = ceil(len(val_dl.dataset) / float(val_dl.batch_size))

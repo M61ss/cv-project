@@ -1,5 +1,6 @@
 import logging
 import sys
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
@@ -17,55 +18,54 @@ from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
 from utilities.earlystopper import EarlyStopping
 
 
+@dataclass(frozen=True)
+class Config:
+    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    dataset: str = 'IREye4Task'
+    architecture: str = 'MIL-Attn-LSTM'
+    # Dataset: one bag per trial, windows of num_frames frames taken every frame_stride frames
+    modality: str = 'pupil'
+    pupil_features: tuple[str, ...] = ('x', 'y', 'diameter')  # any of 'x', 'y', 'diameter': one LSTM input each
+    mil: bool = True
+    group_by: str = 'trial'
+    num_frames: int = 32
+    frame_stride: int = 4
+    min_frames: int = 16
+    # Bags have a different number of windows: batch_size=1 keeps the default collate.
+    # The pupil features are already in memory: workers would only add the cost of starting them.
+    batch_size: int = 1
+    num_workers: int = 0
+    # Subjects with video, as in the video pipelines (ALL_SUBJECTS adds 15 and 20, pupil only)
+    subjects: tuple[int, ...] = tuple(VIDEO_SUBJECTS)
+    # Model
+    output_dim: int = 1
+    hidden_dim: int = 16
+    num_layers: int = 4
+    # Training
+    learning_rate: float = 1e-4
+    num_epochs: int = 50
+    early_stop_patience: int = 7
+    early_stop_delta: float = 0.001
+
+
 if __name__ == "__main__":
     
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     wandb.login()
     wandb_project_name = "RNN Head"
-    config = dict(
-        dataset="IREye4Task",
-        frame_stride=4,
-        min_frames=16,
-        architecture='MIL-Attn-LSTM',
-        pupil_features=['x', 'y', 'diameter'],     # any of 'x', 'y', 'diameter': one LSTM input each
-        output_dim=1,
-        hidden_dim=16,
-        num_layers=4,
-        learning_rate=1e-4,
-        num_epoches=50
-    )
-    run = wandb.init(project=wandb_project_name, config=config)
+    config = Config()
+    run = wandb.init(project=wandb_project_name, config=asdict(config))
 
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
     print('Device:', device)
 
-    # One bag per trial: windows of 32 frames, one every frame_stride frames, with the pupil features of each frame
-    dataset_config = dict(
-        modality='pupil',
-        pupil_features=config['pupil_features'],
-        mil=True,
-        group_by='trial',
-        num_frames=32,
-        frame_stride=config['frame_stride'],
-        min_frames=config['min_frames'],
-    )
-    # Bags have a different number of windows: batch_size=1 keeps the default collate
-    loader_config = dict(
-        batch_size=1,
-        # The pupil features are already in memory: workers would only add the cost of starting them
-        num_workers=0,
-    )
-    # Subjects with video, as in the video pipelines (ALL_SUBJECTS adds 15 and 20, pupil only)
-    subjects = VIDEO_SUBJECTS
-
-    print('Dataset config:')
-    for key, value in dataset_config.items():
+    print('Config:')
+    for key, value in asdict(config).items():
         print(f' - {key} : {value}')
 
-    num_epochs = config['num_epoches']
-    lr = config['learning_rate']
+    num_epochs = config.num_epochs
 
     test_accuracies = []
     test_f1s = []
@@ -79,7 +79,16 @@ if __name__ == "__main__":
 
     # Leave-one-subject-out: test on one subject, validate on the next one, train on the others.
     # The annotations are read once and cached: only the first fold takes a few seconds to load.
-    folds = loso(subjects, **dataset_config)
+    folds = loso(
+        list(config.subjects),
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        mil=config.mil,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        min_frames=config.min_frames,
+    )
     for fold_number, (test_subject, train_fold, val_fold, test_fold) in enumerate(folds):
         print('#' * 20)
         print(f'FOLD {fold_number}: test subject {test_subject}')
@@ -87,19 +96,19 @@ if __name__ == "__main__":
         print('#' * 20)
 
         model = MILAttnLSTM(
-            input_size=len(config['pupil_features']),
-            out_size=config['output_dim'],
-            hidden_size=config['hidden_dim'],
-            num_layers=config['num_layers']
+            input_size=len(config.pupil_features),
+            out_size=config.output_dim,
+            hidden_size=config.hidden_dim,
+            num_layers=config.num_layers
         ).to(device)
 
         loss_fn = nn.BCEWithLogitsLoss().to(device)
-        opt = Adam(model.parameters(), lr=lr)
-        early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
+        opt = Adam(model.parameters(), lr=config.learning_rate)
+        early_stop = EarlyStopping(delta=config.early_stop_delta, patience=config.early_stop_patience, verbose=True)
 
-        train_dl = DataLoader(train_fold, shuffle=True, **loader_config)
-        val_dl = DataLoader(val_fold, **loader_config)
-        test_dl = DataLoader(test_fold, **loader_config)
+        train_dl = DataLoader(train_fold, batch_size=config.batch_size, num_workers=config.num_workers, shuffle=True)
+        val_dl = DataLoader(val_fold, batch_size=config.batch_size, num_workers=config.num_workers)
+        test_dl = DataLoader(test_fold, batch_size=config.batch_size, num_workers=config.num_workers)
 
         for epoch in range(num_epochs):
             print("=" * 20)
@@ -109,7 +118,7 @@ if __name__ == "__main__":
 
             train_loss = 0
             for i, (x, y) in enumerate(train_dl):
-                x = x.to(device)                            # (1, K, 32, 3)
+                x = x.to(device)                            # (1, K, num_frames, len(pupil_features))
                 y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
                 opt.zero_grad()

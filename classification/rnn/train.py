@@ -1,6 +1,7 @@
 import logging
 import sys
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
@@ -18,51 +19,78 @@ from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
 from utilities.earlystopper import EarlyStopping
 
 
+@dataclass(frozen=True)
+class Config:
+    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    dataset: str = 'IREye4Task'
+    architecture: str = 'MIL-Attn-LSTM'
+    # Dataset: one bag per trial, windows of num_frames frames taken every frame_stride frames
+    modality: str = 'pupil'
+    pupil_features: tuple[str, ...] = ('x', 'y', 'diameter')  # any of 'x', 'y', 'diameter': one LSTM input each
+    mil: bool = True
+    group_by: str = 'trial'
+    num_frames: int = 32
+    frame_stride: int = 4
+    min_frames: int = 16
+    # Bags have a different number of windows: batch_size=1 keeps the default collate.
+    # The pupil features are already in memory: workers would only add the cost of starting them.
+    batch_size: int = 1
+    num_workers: int = 0
+    # Model
+    output_dim: int = 1
+    hidden_dim: int = 16
+    num_layers: int = 4
+    # Training
+    learning_rate: float = 1e-4
+    num_epochs: int = 50
+    early_stop_patience: int = 7
+    early_stop_delta: float = 0.001
+
+
 if __name__ == "__main__":
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     wandb.login()
     wandb_project_name = "RNN Head"
-    config = dict(
-        dataset="IREye4Task",
-        frame_stride=4,
-        min_frames=16,
-        architecture='MIL-Attn-LSTM',
-        pupil_features=['x', 'y', 'diameter'],     # any of 'x', 'y', 'diameter': one LSTM input each
-        output_dim=1,
-        hidden_dim=16,
-        num_layers=4,
-        learning_rate=1e-4,
-        num_epoches=50
-    )
-    run = wandb.init(project=wandb_project_name, config=config)
+    config = Config()
+    run = wandb.init(project=wandb_project_name, config=asdict(config))
 
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)
 
     print('Device:', device)
 
-    # One bag per trial: windows of 32 frames, one every frame_stride frames, with the pupil features of each frame
-    dataset_config = dict(
-        modality='pupil',
-        pupil_features=config['pupil_features'],
-        mil=True,
-        group_by='trial',
-        num_frames=32,
-        frame_stride=config['frame_stride'],
-        min_frames=config['min_frames'],
-    )
-    # Bags have a different number of windows: batch_size=1 keeps the default collate
-    loader_config = dict(
-        batch_size=1,
-        # The pupil features are already in memory: workers would only add the cost of starting them
-        num_workers=0,
-    )
-
     start_time = time.perf_counter()
-    train_dataset = IREye4Task(TRAIN_SUBJECTS, **dataset_config)
-    val_dataset = IREye4Task(VAL_SUBJECTS, **dataset_config)
-    test_dataset = IREye4Task(TEST_SUBJECTS, **dataset_config)
+    train_dataset = IREye4Task(
+        TRAIN_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        mil=config.mil,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        min_frames=config.min_frames,
+    )
+    val_dataset = IREye4Task(
+        VAL_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        mil=config.mil,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        min_frames=config.min_frames,
+    )
+    test_dataset = IREye4Task(
+        TEST_SUBJECTS,
+        modality=config.modality,
+        pupil_features=config.pupil_features,
+        mil=config.mil,
+        group_by=config.group_by,
+        num_frames=config.num_frames,
+        frame_stride=config.frame_stride,
+        min_frames=config.min_frames,
+    )
 
     print(f"Dataset loaded in {time.perf_counter() - start_time:.3f} s")
     for name, ds in (("Train", train_dataset), ("Validation", val_dataset), ("Test", test_dataset)):
@@ -71,18 +99,17 @@ if __name__ == "__main__":
               f"{min(windows)}/{int(np.median(windows))}/{max(windows)}")
 
     model = MILAttnLSTM(
-        input_size=len(config['pupil_features']),
-        out_size=config['output_dim'],
-        hidden_size=config['hidden_dim'],
-        num_layers=config['num_layers']
+        input_size=len(config.pupil_features),
+        out_size=config.output_dim,
+        hidden_size=config.hidden_dim,
+        num_layers=config.num_layers
     ).to(device)
 
-    num_epochs = config['num_epoches']
-    lr = config['learning_rate']
+    num_epochs = config.num_epochs
 
     loss_fn = nn.BCEWithLogitsLoss().to(device)
-    opt = Adam(model.parameters(), lr=lr)
-    early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
+    opt = Adam(model.parameters(), lr=config.learning_rate)
+    early_stop = EarlyStopping(delta=config.early_stop_delta, patience=config.early_stop_patience, verbose=True)
 
     # Weights are saved in classification/rnn/checkpoints, wherever the script is launched from
     WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
@@ -95,14 +122,14 @@ if __name__ == "__main__":
         print("=" * 20)
         print(f"EPOCH {epoch + 1}/{num_epochs}")
 
-        train_dl = DataLoader(train_dataset, shuffle=True, **loader_config)
-        val_dl = DataLoader(val_dataset, **loader_config)
+        train_dl = DataLoader(train_dataset, batch_size=config.batch_size, num_workers=config.num_workers, shuffle=True)
+        val_dl = DataLoader(val_dataset, batch_size=config.batch_size, num_workers=config.num_workers)
 
         model.train()
 
         train_loss = 0
         for i, (x, y) in enumerate(train_dl):
-            x = x.to(device)                            # (1, K, 32, 3)
+            x = x.to(device)                            # (1, K, num_frames, len(pupil_features))
             y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
             opt.zero_grad()
@@ -152,7 +179,7 @@ if __name__ == "__main__":
     print(f"best_metric: {best_val_loss:.4f} at epoch: {best_val_loss_epoch}")
 
     with torch.no_grad():
-        test_dl = DataLoader(test_dataset, **loader_config)
+        test_dl = DataLoader(test_dataset, batch_size=config.batch_size, num_workers=config.num_workers)
 
         model.eval()
 
