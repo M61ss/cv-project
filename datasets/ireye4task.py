@@ -5,7 +5,8 @@ A sample is one window or, with mil=True, all the windows of a task (a MIL bag).
 Each item is (x, label), with label 0 = low load and 1 = high load, and x:
 
     modality   mil=False       mil=True
-    'pupil'    (T, 3)          (K, T, 3)          per frame: pupil x center, y center, diameter
+    'pupil'    (T, F)          (K, T, F)          per frame: the F `pupil_features` among
+                                                  pupil x center, y center and diameter
     'video'    (C, T, H, W)    (K, C, T, H, W)    frames after `transform`
 
 T = num_frames, K = windows of the task. The subject and block of item i are in dataset.samples[i].
@@ -25,6 +26,7 @@ from torch.utils.data import Dataset
 
 DATASET_DIR = Path('/work/cvcs2026/LZMM/IREye4Task')
 FRAME_RATE = 60  # fps of the eye videos
+PUPIL_FEATURES = ('x', 'y', 'diameter')  # columns of read_pupil
 
 # Actions of each block that are part of the task (see IREYE4TASK_dataset_instruction.pdf).
 # All the other rows (pause, preTask, rating, befExp, ...) are left out.
@@ -141,6 +143,8 @@ class IREye4Task(Dataset):
     Args:
         subjects: subject ids, e.g. TRAIN_SUBJECTS, or all but one for leave-one-subject-out.
         modality: 'pupil' (features from the landmarks, in memory) or 'video' (JPG frames).
+        pupil_features: only for 'pupil', the features of each frame, in this order: any of
+            'x', 'y' and 'diameter', e.g. ('diameter',) or 'diameter' for the diameter only.
         mil: one sample per task, with all its windows, instead of one per window.
         group_by: 'action', 'trial' or 'block', what a task is (see find_tasks).
         num_frames, frame_stride, clip_stride, min_frames: windows of a task (see split_windows).
@@ -149,11 +153,15 @@ class IREye4Task(Dataset):
         dataset_dir: folder with tasks_subN.csv, eye?_subN.txt and the eye?_subN frame folders.
     """
 
-    def __init__(self, subjects, modality='pupil', mil=False, group_by='trial', num_frames=32,
-                 frame_stride=1, clip_stride=None, min_frames=None, transform=None,
-                 dataset_dir=DATASET_DIR):
+    def __init__(self, subjects, modality='pupil', pupil_features=PUPIL_FEATURES, mil=False,
+                 group_by='trial', num_frames=32, frame_stride=1, clip_stride=None, min_frames=None,
+                 transform=None, dataset_dir=DATASET_DIR):
         if modality not in ('pupil', 'video'):
             raise ValueError("modality must be 'pupil' or 'video'")
+        if isinstance(pupil_features, str):
+            pupil_features = (pupil_features,)
+        if not pupil_features or not set(pupil_features) <= set(PUPIL_FEATURES):
+            raise ValueError(f'pupil_features must be some of {PUPIL_FEATURES}')
         self.modality = modality
         self.transform = transform
         self.dataset_dir = Path(dataset_dir)
@@ -170,7 +178,9 @@ class IREye4Task(Dataset):
                     self.samples += [Sample(subject, block, w) for w in windows]
 
         if modality == 'pupil':
-            self.pupil = {s: read_pupil(s, dataset_dir) for s in subjects}
+            # Keep only the chosen columns: (N, F) per subject
+            columns = [PUPIL_FEATURES.index(f) for f in pupil_features]
+            self.pupil = {s: read_pupil(s, dataset_dir)[:, columns] for s in subjects}
 
     def __len__(self):
         return len(self.samples)

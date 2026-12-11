@@ -29,7 +29,7 @@ if __name__ == "__main__":
         frame_stride=4,
         min_frames=16,
         architecture='MIL-Attn-LSTM',
-        input_dim=3,
+        pupil_features=['x', 'y', 'diameter'],     # any of 'x', 'y', 'diameter': one LSTM input each
         output_dim=1,
         hidden_dim=16,
         num_layers=4,
@@ -42,9 +42,10 @@ if __name__ == "__main__":
 
     print('Device:', device)
 
-    # One bag per trial: windows of 32 pupil features (x, y, diameter), one every frame_stride frames
+    # One bag per trial: windows of 32 frames, one every frame_stride frames, with the pupil features of each frame
     dataset_config = dict(
         modality='pupil',
+        pupil_features=config['pupil_features'],
         mil=True,
         group_by='trial',
         num_frames=32,
@@ -70,7 +71,7 @@ if __name__ == "__main__":
               f"{min(windows)}/{int(np.median(windows))}/{max(windows)}")
 
     model = MILAttnLSTM(
-        input_size=config['input_dim'],
+        input_size=len(config['pupil_features']),
         out_size=config['output_dim'],
         hidden_size=config['hidden_dim'],
         num_layers=config['num_layers']

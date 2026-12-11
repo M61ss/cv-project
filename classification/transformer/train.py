@@ -17,9 +17,10 @@ from utilities.earlystopper import EarlyStopping
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-# One clip of 32 pupil features every 160 frames, one every 5 frames, inside each action
+# One clip of 32 frames every 160 frames, one every 5 frames, inside each action
 ds_config = dict(
     modality='pupil',
+    pupil_features=['diameter'],    # any of 'x', 'y', 'diameter': d_model is their number
     group_by='action',
     num_frames=32,
     frame_stride=5,
@@ -34,7 +35,7 @@ wandb_project_name = "Transformer Head"
 config = {
     "dataset": "IREye4Task",
     'architecture': 'Vanilla TC CLS + Pos',
-    'd_model': 1,
+    'd_model': len(ds_config['pupil_features']),
     'num_classes': 1,
     'n_head': 1,
     'num_layers': 1,
@@ -76,7 +77,7 @@ for epoch in range(num_epochs):
 
     train_loss = 0
     for i, (x, y) in enumerate(train_dataset):
-        x = x[..., 2:].to(device)                   # pupil diameter: (1, 32, 1)
+        x = x.to(device)                            # (1, 32, d_model)
         y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
         opt.zero_grad()
@@ -98,7 +99,7 @@ for epoch in range(num_epochs):
 
         val_loss = 0
         for x, y in val_dataset:
-            x = x[..., 2:].to(device)
+            x = x.to(device)
             y = y.float().unsqueeze(-1).to(device)
 
             y_pred = model(x)
@@ -132,7 +133,7 @@ with torch.no_grad():
     y_true = torch.empty(0)
     test_loss = 0
     for x, y in test_dataset:
-        x = x[..., 2:].to(device)
+        x = x.to(device)
         y = y.float().unsqueeze(-1).to(device)
 
         pred = model(x)

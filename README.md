@@ -56,7 +56,7 @@ python3 -m utilities.video2frame
 
 | `modality` | `mil=False`: one window | `mil=True`: all the windows of a task (MIL bag) |
 |------------|-------------------------|-------------------------------------------------|
-| `'pupil'` | `(T, 3)`: pupil x, y, diameter | `(K, T, 3)` |
+| `'pupil'` | `(T, F)`: the `pupil_features` chosen among pupil x, y, diameter | `(K, T, F)` |
 | `'video'` | `(C, T, H, W)` | `(K, C, T, H, W)` |
 
 Resizing, augmentation and normalization of the video are a `transform` passed by the training script. For leave-one-subject-out, `loso(subjects, **dataset_args)` yields `(test_subject, train, val, test)` for every fold, with the next subject as validation; the annotations are read once and cached (see `classification/rnn/loso_train.py`).
