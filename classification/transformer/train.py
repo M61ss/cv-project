@@ -186,10 +186,12 @@ with torch.no_grad():
         y_pred = torch.concat([y_pred, torch.round(torch.sigmoid(pred.cpu()))])
         y_true = torch.concat([y_true, y.cpu()])
 
+    # zero_division=0: precision, recall and F1 are 0 instead of 0/0 when the model predicts
+    # no positive (or the subject has none). labels=[0, 1]: always a 2x2 confusion matrix.
     print(f'Average test loss:  {test_loss / len(test_dataset)}')
     print(f'Accuracy:   {accuracy_score(y_true, y_pred)}')
-    print(f'Precision:  {precision_score(y_true, y_pred)}')
-    print(f'Recall:     {recall_score(y_true, y_pred)}')
-    print(f'F1:         {f1_score(y_true, y_pred)}')
+    print(f'Precision:  {precision_score(y_true, y_pred, zero_division=0)}')
+    print(f'Recall:     {recall_score(y_true, y_pred, zero_division=0)}')
+    print(f'F1:         {f1_score(y_true, y_pred, zero_division=0)}')
     print('Confusion matrix:')
-    print(f'{confusion_matrix(y_true, y_pred)}')
+    print(f'{confusion_matrix(y_true, y_pred, labels=[0, 1])}')
