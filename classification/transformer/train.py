@@ -12,7 +12,7 @@ import wandb
 
 from models.transformer import TransformerClassifier
 from datasets.ireye4task import IREye4Task, TRAIN_SUBJECTS, VAL_SUBJECTS, TEST_SUBJECTS
-from earlystopper import EarlyStopping
+from earlystopper.earlystopper import EarlyStopping
 
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')

@@ -14,7 +14,7 @@ import wandb
 
 from datasets.ireye4task import IREye4Task, TRAIN_SUBJECTS, VAL_SUBJECTS, TEST_SUBJECTS
 from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
-from earlystopper import EarlyStopping
+from earlystopper.earlystopper import EarlyStopping
 
 
 if __name__ == "__main__":

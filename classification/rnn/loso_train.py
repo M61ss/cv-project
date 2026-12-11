@@ -13,7 +13,7 @@ import wandb
 
 from datasets.ireye4task import VIDEO_SUBJECTS, loso
 from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
-from earlystopper import EarlyStopping
+from earlystopper.earlystopper import EarlyStopping
 
 
 if __name__ == "__main__":
