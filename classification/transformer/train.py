@@ -1,6 +1,6 @@
 import logging
 import sys
-import os
+from pathlib import Path
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
 
@@ -61,6 +61,10 @@ loss_fn = nn.BCEWithLogitsLoss().to(device)
 opt = Adam(model.parameters(), lr=lr)
 early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
 
+# Weights are saved in classification/transformer/checkpoints, wherever the script is launched from
+WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
+WEIGHTS_PATH.mkdir(exist_ok=True)
+
 best_val_loss = float('inf')
 best_val_loss_epoch = -1
 
@@ -108,6 +112,7 @@ for epoch in range(num_epochs):
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             best_val_loss_epoch = epoch + 1
+            torch.save(model.state_dict(), WEIGHTS_PATH / f'{run.name}.pth')
         
         early_stop.check_early_stop(val_loss)
 

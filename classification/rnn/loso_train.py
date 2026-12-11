@@ -1,5 +1,6 @@
 import logging
 import sys
+from pathlib import Path
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
 
@@ -52,7 +53,8 @@ if __name__ == "__main__":
     # Bags have a different number of windows: batch_size=1 keeps the default collate
     loader_config = dict(
         batch_size=1,
-        num_workers=8,
+        # The pupil features are already in memory: workers would only add the cost of starting them
+        num_workers=0,
     )
     # Subjects with video, as in the video pipelines (ALL_SUBJECTS adds 15 and 20, pupil only)
     subjects = VIDEO_SUBJECTS
@@ -66,6 +68,13 @@ if __name__ == "__main__":
 
     test_accuracies = []
     test_f1s = []
+
+    # Weights are saved in classification/rnn/checkpoints, wherever the script is launched from
+    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
+    WEIGHTS_PATH.mkdir(exist_ok=True)
+
+    best_val_loss = float('inf')
+    best_val_loss_coords = (-1, -1)
 
     # Leave-one-subject-out: test on one subject, validate on the next one, train on the others.
     # The annotations are read once and cached: only the first fold takes a few seconds to load.
@@ -86,8 +95,6 @@ if __name__ == "__main__":
         loss_fn = nn.BCEWithLogitsLoss().to(device)
         opt = Adam(model.parameters(), lr=lr)
         early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
-        best_val_loss = float('inf')
-        best_val_loss_epoch = -1
 
         train_dl = DataLoader(train_fold, shuffle=True, **loader_config)
         val_dl = DataLoader(val_fold, **loader_config)
@@ -132,7 +139,8 @@ if __name__ == "__main__":
 
                 if val_loss < best_val_loss:
                     best_val_loss = val_loss
-                    best_val_loss_epoch = epoch + 1
+                    best_val_loss_coords = (fold_number, epoch)
+                    torch.save(model.state_dict(), WEIGHTS_PATH / f'{run.name}.pth')
 
                 early_stop.check_early_stop(val_loss)
 

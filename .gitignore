@@ -192,4 +192,5 @@ plot.png
 best*.pth
 last*.pth
 weights/
+checkpoints/
 tmp.ipynb

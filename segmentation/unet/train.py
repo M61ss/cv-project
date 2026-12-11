@@ -1,6 +1,7 @@
 from math import ceil
 import logging
 import sys
+from pathlib import Path
 
 import torch
 from torch.optim import Adam
@@ -50,6 +51,10 @@ if __name__ == "__main__":
     )
 
     optimizer = Adam(model.parameters(), lr=config['learning_rate'])
+
+    # Weights are saved in segmentation/unet/checkpoints, wherever the script is launched from
+    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
+    WEIGHTS_PATH.mkdir(exist_ok=True)
 
     best_val_loss = float('inf')
     best_val_loss_epoch = -1
@@ -104,6 +109,7 @@ if __name__ == "__main__":
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 best_val_loss_epoch = epoch + 1
+                torch.save(model.state_dict(), WEIGHTS_PATH / f'{run.name}.pth')
 
             if early_stop.stop_training:
                 print('#' * 20)
