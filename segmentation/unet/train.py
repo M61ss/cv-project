@@ -10,6 +10,7 @@ import monai
 from monai.networks.nets import UNet
 from monai.losses import DiceLoss
 from monai.metrics import DiceMetric
+import tyro
 import wandb
 
 from datasets.openeds import train_dl, val_dl, test_dl
@@ -18,17 +19,21 @@ from utilities.earlystopper import EarlyStopping
 
 @dataclass(frozen=True)
 class Config:
-    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    """Hyperparameters of the run, logged to wandb. Change the defaults here, or a value from the command line."""
     dataset: str = 'OpenEDS-blur-augmented'
     architecture: str = 'UNet'
-    # Model
+
+    # ---- Model
+
     input_channels: int = 1
     output_channels: int = 4
     channels: tuple[int, ...] = (8, 16, 32, 64, 128)
     strides: tuple[int, ...] = (2, 2, 2, 2)
     num_res_units: int = 3
     dropout: float = 0.4
-    # Training
+
+    # ---- Training
+
     learning_rate: float = 1e-4
     num_epochs: int = 100
     early_stop_patience: int = 10
@@ -36,9 +41,11 @@ class Config:
 
 
 if __name__ == "__main__":
+    # Defaults from Config, overridden from the command line, e.g. --learning-rate 3e-4 (see --help)
+    config = tyro.cli(Config)
+
     wandb.login()
     wandb_project_name = "UNet"
-    config = Config()
     run = wandb.init(project=wandb_project_name, config=asdict(config))
 
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)

@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 from torch.optim import Adam
 from torch.utils.data import DataLoader
+import tyro
 import wandb
 
 from models.transformer import TransformerClassifier
@@ -20,31 +21,39 @@ from utilities.earlystopper import EarlyStopping
 
 @dataclass(frozen=True)
 class Config:
-    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    """Hyperparameters of the run, logged to wandb. Change the defaults here, or a value from the command line."""
     dataset: str = 'IREye4Task'
     architecture: str = 'Vanilla TC CLS + Pos'
-    # Dataset: one clip of num_frames frames every clip_stride frames, one every frame_stride, inside each action
+
+    # ---- Dataset: one clip of num_frames frames every clip_stride frames, one every frame_stride, inside each action
+
     modality: str = 'pupil'
-    pupil_features: tuple[str, ...] = ('diameter',)  # any of 'x', 'y', 'diameter': d_model is their number
-    group_by: str = 'action'
-    num_frames: int = 32
-    frame_stride: int = 5
-    clip_stride: int = 160
+    pupil_features: tuple[str, ...] = ('diameter',)  # any of x, y, diameter: d_model is their number
+    group_by: str = 'action'                    # action, trial or block
+    num_frames: int = 32                        # frames per clip
+    frame_stride: int = 5                       # one frame every frame_stride
+    clip_stride: int = 160                      # frames between the starts of two clips
     batch_size: int = 1
-    # Model
+
+    # ---- Model
+
     num_classes: int = 1
-    n_head: int = 1             # must divide d_model = len(pupil_features)
-    num_layers: int = 4         # before the dataclass the config said 1, but the model always used 4
-    max_len: int = 64           # longest sequence of the positional embedding, at least num_frames
-    # Training
+    n_head: int = 1                             # must divide d_model = len(pupil_features)
+    num_layers: int = 4                         # the old config said 1, but the model always used 4
+    max_len: int = 64                           # longest sequence of the positional embedding, at least num_frames
+
+    # ---- Training
+
     learning_rate: float = 1e-4
     num_epochs: int = 50
     early_stop_patience: int = 7
     early_stop_delta: float = 0.001
 
 
+# Defaults from Config, overridden from the command line, e.g. --learning-rate 3e-4 (see --help)
+config = tyro.cli(Config)
+
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-config = Config()
 
 train_dataset = DataLoader(
     IREye4Task(

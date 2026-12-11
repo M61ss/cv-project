@@ -11,6 +11,7 @@ import torch
 import torch.nn as nn
 from torch.optim import Adam
 from torch.utils.data import DataLoader
+import tyro
 import wandb
 
 from datasets.ireye4task import VIDEO_SUBJECTS, loso
@@ -20,28 +21,31 @@ from utilities.earlystopper import EarlyStopping
 
 @dataclass(frozen=True)
 class Config:
-    """Hyperparameters of the run, logged to wandb. Change a value here or with Config(name=value)."""
+    """Hyperparameters of the run, logged to wandb. Change the defaults here, or a value from the command line."""
     dataset: str = 'IREye4Task'
     architecture: str = 'MIL-Attn-LSTM'
-    # Dataset: one bag per trial, windows of num_frames frames taken every frame_stride frames
+
+    # ---- Dataset: one bag per trial, windows of num_frames frames taken every frame_stride frames
+
     modality: str = 'pupil'
-    pupil_features: tuple[str, ...] = ('x', 'y', 'diameter')  # any of 'x', 'y', 'diameter': one LSTM input each
+    pupil_features: tuple[str, ...] = ('x', 'y', 'diameter')  # any of x, y, diameter: one LSTM input each
     mil: bool = True
-    group_by: str = 'trial'
-    num_frames: int = 32
-    frame_stride: int = 4
-    min_frames: int = 16
-    # Bags have a different number of windows: batch_size=1 keeps the default collate.
-    # The pupil features are already in memory: workers would only add the cost of starting them.
-    batch_size: int = 1
-    num_workers: int = 0
-    # Subjects with video, as in the video pipelines (ALL_SUBJECTS adds 15 and 20, pupil only)
-    subjects: tuple[int, ...] = tuple(VIDEO_SUBJECTS)
-    # Model
+    group_by: str = 'trial'                     # action, trial or block
+    num_frames: int = 32                        # frames per window
+    frame_stride: int = 4                       # one frame every frame_stride
+    min_frames: int = 16                        # keep the last, incomplete window if it has at least these frames
+    batch_size: int = 1                         # bags have a different number of windows: 1 keeps the default collate
+    num_workers: int = 0                        # the features are in memory: workers only add their start-up time
+    subjects: tuple[int, ...] = tuple(VIDEO_SUBJECTS)  # subjects with video; ALL_SUBJECTS adds 15 and 20
+
+    # ---- Model
+
     output_dim: int = 1
     hidden_dim: int = 16
     num_layers: int = 4
-    # Training
+
+    # ---- Training
+
     learning_rate: float = 1e-4
     num_epochs: int = 50
     early_stop_patience: int = 7
@@ -52,9 +56,11 @@ if __name__ == "__main__":
     
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
+    # Defaults from Config, overridden from the command line, e.g. --learning-rate 3e-4 (see --help)
+    config = tyro.cli(Config)
+
     wandb.login()
     wandb_project_name = "RNN Head"
-    config = Config()
     run = wandb.init(project=wandb_project_name, config=asdict(config))
 
     logging.basicConfig(stream=sys.stdout, level=logging.INFO)

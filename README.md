@@ -12,7 +12,7 @@ A short guide to running the scripts in this branch.
 Install the Python dependencies:
 
 ```bash
-pip install torch torchvision torchcodec monai wandb scikit-learn pandas numpy opencv-python joblib
+pip install torch torchvision torchcodec monai wandb scikit-learn pandas numpy opencv-python joblib tyro
 ```
 
 To use the notebooks, also install:
@@ -73,7 +73,14 @@ Run all commands from the root of the repository, launching each script as a mod
 | Classification | Transformer | IREye4Task | `python3 -m classification.transformer.train` |
 | Regression | k-NN regressor | COLET | `python3 -m regressor.regressor` |
 
-The hyperparameters are defined in the `config` dictionary at the beginning of each training script.
+The hyperparameters are the fields of the `Config` dataclass at the beginning of each training script. Its values are the defaults; any of them can be changed from the command line, e.g.:
+
+```bash
+python3 -m classification.rnn.loso_train --hidden-dim 32 --pupil-features diameter
+python3 -m classification.rnn.loso_train --help    # all the options with their defaults
+```
+
+The arguments are read when the job is submitted, so with `sbatch` pass them to the job script (`srun python3 -u -m ... "$@"`) instead of editing the `Config` defaults: a job that is still waiting in the queue reads the Python files only when it starts.
 
 > [!NOTE]
 > The regressor saves the trained model to `regressor/weights/cload.pkl`. Create the folder before running the script:
