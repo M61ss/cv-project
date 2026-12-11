@@ -12,7 +12,7 @@ from torch.optim import Adam
 from torch.utils.data import DataLoader
 import wandb
 
-from datasets.ireye4task import get_subject_splits, IREye4Task, train_transforms, val_test_transforms, mil_collate
+from datasets.ireye4task import IREye4Task, TRAIN_SUBJECTS, VAL_SUBJECTS, TEST_SUBJECTS
 from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
 from earlystopper import EarlyStopping
 
@@ -41,36 +41,31 @@ if __name__ == "__main__":
 
     print('Device:', device)
 
+    # One bag per trial: windows of 32 pupil features (x, y, diameter), one every frame_stride frames
     dataset_config = dict(
-        dataset_dir="/work/cvcs2026/LZMM/IREye4Task",
-        group_by="trial",
+        modality='pupil',
+        mil=True,
+        group_by='trial',
+        num_frames=32,
         frame_stride=config['frame_stride'],
         min_frames=config['min_frames'],
-        instance_length=32,
-        load_frames=False,
-        only_cognitive=False,
-        rgb_format=True,
     )
+    # Bags have a different number of windows: batch_size=1 keeps the default collate
     loader_config = dict(
-        batch_size=1, 
-        num_workers=4, 
-        collate_fn=mil_collate
+        batch_size=1,
+        num_workers=4,
     )
-    train_subs, val_subs, test_subs = get_subject_splits()
 
     start_time = time.perf_counter()
-    train_dataset = IREye4Task(subject_ids=train_subs, transform=train_transforms, **dataset_config)
-    val_dataset = IREye4Task(subject_ids=val_subs, transform=val_test_transforms, **dataset_config)
-    test_dataset = IREye4Task(subject_ids=test_subs, transform=val_test_transforms, **dataset_config)
+    train_dataset = IREye4Task(TRAIN_SUBJECTS, **dataset_config)
+    val_dataset = IREye4Task(VAL_SUBJECTS, **dataset_config)
+    test_dataset = IREye4Task(TEST_SUBJECTS, **dataset_config)
 
     print(f"Dataset loaded in {time.perf_counter() - start_time:.3f} s")
     for name, ds in (("Train", train_dataset), ("Validation", val_dataset), ("Test", test_dataset)):
-        lengths = [len(s["frame_indices"]) for s in ds.samples]
-        bags = [s["num_instances"] for s in ds.samples]
-        print(f"{name}: {len(ds)} bags, frames per bag min/median/max = "
-              f"{min(lengths)}/{int(np.median(lengths))}/{max(lengths)}, "
-              f"instances of {dataset_config['instance_length']} frames per bag min/median/max = "
-              f"{min(bags)}/{int(np.median(bags))}/{max(bags)}")
+        windows = [len(sample.rows) for sample in ds.samples]
+        print(f"{name}: {len(ds)} bags, windows per bag min/median/max = "
+              f"{min(windows)}/{int(np.median(windows))}/{max(windows)}")
 
     model = MILAttnLSTM(
         input_size=config['input_dim'],
@@ -99,9 +94,9 @@ if __name__ == "__main__":
         model.train()
 
         train_loss = 0
-        for i, train_batch in enumerate(train_dl):
-            x = train_batch[1].to(device)
-            y = train_batch[2].float().unsqueeze(-1).to(device)
+        for i, (x, y) in enumerate(train_dl):
+            x = x.to(device)                            # (1, K, 32, 3)
+            y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
             opt.zero_grad()
             y_pred = model(x)
@@ -121,7 +116,7 @@ if __name__ == "__main__":
             model.eval()
 
             val_loss = 0
-            for _, x, y, *_ in val_dl:
+            for x, y in val_dl:
                 x = x.to(device)
                 y = y.float().unsqueeze(-1).to(device)
 
@@ -156,7 +151,7 @@ if __name__ == "__main__":
         y_pred = torch.empty(0)
         y_true = torch.empty(0)
         test_loss = 0
-        for _, x, y, *_ in test_dl:
+        for x, y in test_dl:
             x = x.to(device)
             y = y.float().unsqueeze(-1).to(device)
 
@@ -165,8 +160,7 @@ if __name__ == "__main__":
             test_loss += loss.item()
             y_pred = torch.concat(
                 [y_pred, torch.round(torch.sigmoid(pred.cpu()))])
-            y_true = torch.concat(
-                [y_true, torch.round(torch.sigmoid(y.cpu()))])
+            y_true = torch.concat([y_true, y.cpu()])
 
         print(f'Average test loss:  {test_loss / len(test_dl.dataset)}')
         print(f'Accuracy:           {accuracy_score(y_true, y_pred)}')

@@ -35,8 +35,7 @@ The dataset paths are hard-coded. Before running anything, edit them to point to
 |---------|------|----------|
 | OpenEDS | `datasets/openeds.py` | `data_dir` |
 | IREye4Task | `video2frame.py` | `data_dir` |
-| IREye4Task | `classification/rnn/train.py` | `dataset_dir` in `dataset_config` |
-| IREye4Task | `classification/transformer/dataset.py` | `dataset_path` |
+| IREye4Task | `datasets/ireye4task.py` | `DATASET_DIR` |
 | COLET | `datasets/colet.py` | `colet_path` |
 
 ## Data preparation
@@ -51,6 +50,17 @@ python3 video2frame.py
 
 **COLET**: run `colet-dumper.m` in MATLAB from the folder containing `data_v3.mat`. It exports the data to CSV files (`subject_info.csv`, `gaze_dataset.csv`, `pupil_dataset.csv`, `blinks_dataset.csv`, `annotation_dataset.csv`). Move them into the folder set as `colet_path`.
 
+## IREye4Task dataset
+
+`datasets/ireye4task.py` has one dataset, `IREye4Task`. It cuts each task (trial, block or action, set by `group_by`) into windows of `num_frames` frames, and returns `(x, label)`:
+
+| `modality` | `mil=False`: one window | `mil=True`: all the windows of a task (MIL bag) |
+|------------|-------------------------|-------------------------------------------------|
+| `'pupil'` | `(T, 3)`: pupil x, y, diameter | `(K, T, 3)` |
+| `'video'` | `(C, T, H, W)` | `(K, C, T, H, W)` |
+
+Resizing, augmentation and normalization of the video are a `transform` passed by the training script. For leave-one-subject-out, `loso(subjects, **dataset_args)` yields `(test_subject, train, val, test)` for every fold, with the next subject as validation; the annotations are read once and cached (see `classification/rnn/loso_train.py`).
+
 ## Running the scripts
 
 Run all commands from the root of the repository, launching each script as a module:
@@ -59,6 +69,7 @@ Run all commands from the root of the repository, launching each script as a mod
 |------|-------|---------|---------|
 | Segmentation | UNet | OpenEDS | `python3 -m segmentation.unet.train` |
 | Classification | LSTM (MIL) | IREye4Task | `python3 -m classification.rnn.train` |
+| Classification | LSTM (MIL), leave-one-subject-out | IREye4Task | `python3 -m classification.rnn.loso_train` |
 | Classification | Transformer | IREye4Task | `python3 -m classification.transformer.train` |
 | Regression | k-NN regressor | COLET | `python3 -m regressor.regressor` |
 

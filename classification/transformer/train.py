@@ -7,14 +7,27 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precisio
 import torch
 import torch.nn as nn
 from torch.optim import Adam
+from torch.utils.data import DataLoader
 import wandb
 
 from models.transformer import TransformerClassifier
-from .dataset import train_dataset, val_dataset, test_dataset, ds_config
+from datasets.ireye4task import IREye4Task, TRAIN_SUBJECTS, VAL_SUBJECTS, TEST_SUBJECTS
 from earlystopper import EarlyStopping
 
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+# One clip of 32 pupil features every 160 frames, one every 5 frames, inside each action
+ds_config = dict(
+    modality='pupil',
+    group_by='action',
+    num_frames=32,
+    frame_stride=5,
+    clip_stride=160,
+)
+train_dataset = DataLoader(IREye4Task(TRAIN_SUBJECTS, **ds_config), batch_size=1, shuffle=True)
+val_dataset = DataLoader(IREye4Task(VAL_SUBJECTS, **ds_config), batch_size=1)
+test_dataset = DataLoader(IREye4Task(TEST_SUBJECTS, **ds_config), batch_size=1)
 
 wandb.login()
 wandb_project_name = "Transformer Head"
@@ -61,9 +74,9 @@ for epoch in range(num_epochs):
     model.train()
 
     train_loss = 0
-    for i, train_batch in enumerate(train_dataset):
-        x = train_batch[1].to(device)
-        y = train_batch[2].to(device)
+    for i, (x, y) in enumerate(train_dataset):
+        x = x[..., 2:].to(device)                   # pupil diameter: (1, 32, 1)
+        y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
         opt.zero_grad()
         y_pred = model(x)
@@ -83,8 +96,9 @@ for epoch in range(num_epochs):
         model.eval()
 
         val_loss = 0
-        for _, x, y in val_dataset:
-            x, y = x.to(device), y.to(device)
+        for x, y in val_dataset:
+            x = x[..., 2:].to(device)
+            y = y.float().unsqueeze(-1).to(device)
 
             y_pred = model(x)
             loss = loss_fn(y_pred, y)
@@ -115,15 +129,15 @@ with torch.no_grad():
     y_pred = torch.empty(0)
     y_true = torch.empty(0)
     test_loss = 0
-    for _, x, y in test_dataset:
-        x = x.to(device)
-        y = y.to(device)
+    for x, y in test_dataset:
+        x = x[..., 2:].to(device)
+        y = y.float().unsqueeze(-1).to(device)
 
         pred = model(x)
         loss = loss_fn(pred, y)
         test_loss += loss.item()
         y_pred = torch.concat([y_pred, torch.round(torch.sigmoid(pred.cpu()))])
-        y_true = torch.concat([y_true, torch.round(torch.sigmoid(y.cpu()))])
+        y_true = torch.concat([y_true, y.cpu()])
 
     print(f'Average test loss:  {test_loss / len(test_dataset)}')
     print(f'Accuracy:   {accuracy_score(y_true, y_pred)}')

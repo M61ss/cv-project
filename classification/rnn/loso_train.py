@@ -1,19 +1,17 @@
 import logging
 import sys
-import time
 
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
-from sklearn.model_selection import KFold
 
 import numpy as np
 
 import torch
 import torch.nn as nn
 from torch.optim import Adam
-from torch.utils.data import DataLoader, ConcatDataset, Subset
+from torch.utils.data import DataLoader
 import wandb
 
-from datasets.ireye4task import get_subject_splits, IREye4Task, train_transforms, val_test_transforms, mil_collate
+from datasets.ireye4task import VIDEO_SUBJECTS, loso
 from models.lstm import LightLSTM, MILAvgLSTM, MILAttnLSTM
 from earlystopper import EarlyStopping
 
@@ -29,7 +27,6 @@ if __name__ == "__main__":
         frame_stride=4,
         min_frames=16,
         architecture='MIL-Attn-LSTM',
-        kfold_splits=10,
         input_dim=3,
         output_dim=1,
         hidden_dim=16,
@@ -43,69 +40,57 @@ if __name__ == "__main__":
 
     print('Device:', device)
 
+    # One bag per trial: windows of 32 pupil features (x, y, diameter), one every frame_stride frames
     dataset_config = dict(
-        dataset_dir="/work/cvcs2026/LZMM/IREye4Task",
-        group_by="trial",
+        modality='pupil',
+        mil=True,
+        group_by='trial',
+        num_frames=32,
         frame_stride=config['frame_stride'],
         min_frames=config['min_frames'],
-        instance_length=32,
-        load_frames=False,
-        only_cognitive=False,
-        rgb_format=True,
     )
+    # Bags have a different number of windows: batch_size=1 keeps the default collate
     loader_config = dict(
-        batch_size=1, 
-        num_workers=8, 
-        collate_fn=mil_collate
+        batch_size=1,
+        num_workers=8,
     )
-    train_subs, val_subs, test_subs = get_subject_splits()
+    # Subjects with video, as in the video pipelines (ALL_SUBJECTS adds 15 and 20, pupil only)
+    subjects = VIDEO_SUBJECTS
 
-    start_time = time.perf_counter()
-    train_dataset = IREye4Task(subject_ids=train_subs, transform=train_transforms, **dataset_config)
-    val_dataset = IREye4Task(subject_ids=val_subs, transform=val_test_transforms, **dataset_config)
-    test_dataset = IREye4Task(subject_ids=test_subs, transform=val_test_transforms, **dataset_config)
-
-    print(f"Dataset loaded in {time.perf_counter() - start_time:.3f} s")
-    for name, ds in (("Train", train_dataset), ("Validation", val_dataset), ("Test", test_dataset)):
-        lengths = [len(s["frame_indices"]) for s in ds.samples]
-        bags = [s["num_instances"] for s in ds.samples]
-        print(f"{name}: {len(ds)} bags, frames per bag min/median/max = "
-              f"{min(lengths)}/{int(np.median(lengths))}/{max(lengths)}, "
-              f"instances of {dataset_config['instance_length']} frames per bag min/median/max = "
-              f"{min(bags)}/{int(np.median(bags))}/{max(bags)}")
     print('Dataset config:')
     for key, value in dataset_config.items():
         print(f' - {key} : {value}')
 
-    model = MILAttnLSTM(
-        input_size=config['input_dim'],
-        out_size=config['output_dim'],
-        hidden_size=config['hidden_dim'],
-        num_layers=config['num_layers']
-    ).to(device)
-
     num_epochs = config['num_epoches']
     lr = config['learning_rate']
-
-    loss_fn = nn.BCEWithLogitsLoss().to(device)
-    opt = Adam(model.parameters(), lr=lr)
-    early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
-
-    splits = config['kfold_splits']
-    kfold = KFold(n_splits=splits, shuffle=True)
-    full_dataset = ConcatDataset([train_dataset, test_dataset])
 
     test_accuracies = []
     test_f1s = []
 
-    for fold_number, (train_idxs, test_idxs) in enumerate(kfold.split(full_dataset)):
+    # Leave-one-subject-out: test on one subject, validate on the next one, train on the others.
+    # The annotations are read once and cached: only the first fold takes a few seconds to load.
+    folds = loso(subjects, **dataset_config)
+    for fold_number, (test_subject, train_fold, val_fold, test_fold) in enumerate(folds):
         print('#' * 20)
-        print(f'FOLD {fold_number}')
+        print(f'FOLD {fold_number}: test subject {test_subject}')
+        print(f'{len(train_fold)} train, {len(val_fold)} validation, {len(test_fold)} test bags')
         print('#' * 20)
 
-        train_fold = Subset(full_dataset, train_idxs)
-        test_fold = Subset(full_dataset, test_idxs)
+        model = MILAttnLSTM(
+            input_size=config['input_dim'],
+            out_size=config['output_dim'],
+            hidden_size=config['hidden_dim'],
+            num_layers=config['num_layers']
+        ).to(device)
+
+        loss_fn = nn.BCEWithLogitsLoss().to(device)
+        opt = Adam(model.parameters(), lr=lr)
+        early_stop = EarlyStopping(delta=0.001, patience=7, verbose=True)
+        best_val_loss = float('inf')
+        best_val_loss_epoch = -1
+
         train_dl = DataLoader(train_fold, shuffle=True, **loader_config)
+        val_dl = DataLoader(val_fold, **loader_config)
         test_dl = DataLoader(test_fold, **loader_config)
 
         for epoch in range(num_epochs):
@@ -115,9 +100,9 @@ if __name__ == "__main__":
             model.train()
 
             train_loss = 0
-            for i, train_batch in enumerate(train_dl):
-                x = train_batch[1].to(device)
-                y = train_batch[2].float().unsqueeze(-1).to(device)
+            for i, (x, y) in enumerate(train_dl):
+                x = x.to(device)                            # (1, K, 32, 3)
+                y = y.float().unsqueeze(-1).to(device)      # (1, 1)
 
                 opt.zero_grad()
                 y_pred = model(x)
@@ -128,6 +113,34 @@ if __name__ == "__main__":
 
                 train_loss += loss.item()
                 print(f"\t{i+1}/{len(train_dl)} train_loss: {loss.item():.4f}")
+
+            with torch.no_grad():
+                model.eval()
+
+                val_loss = 0
+                for x, y in val_dl:
+                    x = x.to(device)
+                    y = y.float().unsqueeze(-1).to(device)
+
+                    y_pred = model(x)
+                    loss = loss_fn(y_pred, y)
+                    val_loss += loss.item()
+
+                val_loss /= len(val_dl.dataset)
+                print(f"\tAverage validation loss: {val_loss:.4f}")
+                run.log({'validation_loss': val_loss})
+
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    best_val_loss_epoch = epoch + 1
+
+                early_stop.check_early_stop(val_loss)
+
+            if early_stop.stop_training:
+                print('#' * 20)
+                print(f"EARLY STOPPING REACHED at epoch {epoch}")
+                print('#' * 20)
+                break
 
             train_loss /= len(train_dl)
             print(f"\tAverage train loss: {train_loss:.4f}")
@@ -141,7 +154,7 @@ if __name__ == "__main__":
             y_pred = torch.empty(0)
             y_true = torch.empty(0)
             test_loss = 0
-            for _, x, y, *_ in test_dl:
+            for x, y in test_dl:
                 x = x.to(device)
                 y = y.float().unsqueeze(-1).to(device)
 
@@ -150,8 +163,7 @@ if __name__ == "__main__":
                 test_loss += loss.item()
                 y_pred = torch.concat(
                     [y_pred, torch.round(torch.sigmoid(pred.cpu()))])
-                y_true = torch.concat(
-                    [y_true, torch.round(torch.sigmoid(y.cpu()))])
+                y_true = torch.concat([y_true, y.cpu()])
 
             print(f'Average test loss:  {test_loss / len(test_dl.dataset)}')
             print(f'Accuracy:           {accuracy_score(y_true, y_pred)}')
@@ -164,6 +176,6 @@ if __name__ == "__main__":
             test_accuracies.append(accuracy_score(y_true, y_pred))
             test_f1s.append(f1_score(y_true, y_pred))
 
-    print('K-FOLD COMPLETED!')
+    print('LOSO COMPLETED!')
     print(f'Average accuracy:\t{np.mean(np.array(test_accuracies))} +- {np.std(np.array(test_accuracies))}')
     print(f'Average F1-score:\t{np.mean(np.array(test_f1s))} +- {np.std(np.array(test_f1s))}')
