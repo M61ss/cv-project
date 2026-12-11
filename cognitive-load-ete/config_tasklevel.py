@@ -14,11 +14,12 @@ wandb_config = {
     'output_classes': 2,
     'batch_size': 1,
     'learning_rate': 1e-4,
-    'dropout': 0.4,
+    'dropout': 0.3,
     "epoches": 15,
-    'weight_decay': 0.001,
+    'weight_decay': 1e-4,
     'encoder': "cnn",
-    'test': True
+    'test': True,
+    'freeze_encoder_stages': 2
 }
 
 run = wandb.init(project=wandb_project_name, config=wandb_config)

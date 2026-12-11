@@ -10,7 +10,7 @@ class AttentionMIL(nn.Module):
         hidden_dim=128,
         num_classes=2,
         window_batch_size=1,
-        freeze_encoder=False,
+        freeze_encoder_stages=0,
         dropout=0.0,
     ):
         super().__init__()
@@ -19,10 +19,49 @@ class AttentionMIL(nn.Module):
 
         self.encoder = encoder
         self.window_batch_size = window_batch_size
-        self.freeze_encoder = freeze_encoder
-        if self.freeze_encoder:
-            for parameter in self.encoder.parameters():
+        if isinstance(freeze_encoder_stages, bool) or not isinstance(
+            freeze_encoder_stages, int
+        ):
+            raise ValueError("freeze_encoder_stages must be an integer")
+        if freeze_encoder_stages < 0:
+            raise ValueError("freeze_encoder_stages cannot be negative")
+
+        if hasattr(encoder, "stem") and all(
+            hasattr(encoder, f"layer{index}") for index in range(1, 5)
+        ):
+            encoder_stages = [
+                encoder.stem,
+                *(getattr(encoder, f"layer{index}") for index in range(1, 5)),
+            ]
+        elif hasattr(encoder, "patch_embed") and hasattr(encoder, "features"):
+            transformer_stages = [
+                module
+                for module in encoder.features
+                if isinstance(module, nn.Sequential)
+            ]
+            encoder_stages = [encoder.patch_embed, *transformer_stages]
+        elif freeze_encoder_stages:
+            raise ValueError(
+                "Freezing encoder stages is not supported for this encoder"
+            )
+        else:
+            encoder_stages = []
+
+        if freeze_encoder_stages > len(encoder_stages):
+            raise ValueError(
+                f"freeze_encoder_stages must be between 0 and "
+                f"{len(encoder_stages)} for this encoder"
+            )
+
+        self.frozen_encoder_stages = tuple(
+            encoder_stages[:freeze_encoder_stages]
+        )
+        for stage in self.frozen_encoder_stages:
+            for parameter in stage.parameters():
                 parameter.requires_grad = False
+        self.encoder_frozen = not any(
+            parameter.requires_grad for parameter in self.encoder.parameters()
+        )
 
         self.attention_v = nn.Linear(embedding_dim, hidden_dim)
         self.attention_u = nn.Linear(embedding_dim, hidden_dim)
@@ -32,8 +71,14 @@ class AttentionMIL(nn.Module):
 
     def train(self, mode=True):
         super().train(mode)
-        if self.freeze_encoder:
+        if not mode:
             self.encoder.eval()
+        else:
+            for module in self.encoder.modules():
+                if isinstance(module, nn.BatchNorm3d):
+                    module.eval()
+            for stage in self.frozen_encoder_stages:
+                stage.eval()
         return self
 
     def forward(self, bags):
@@ -44,7 +89,7 @@ class AttentionMIL(nn.Module):
             embeddings = []
             for window_batch in windows.split(self.window_batch_size):
                 window_batch = window_batch.to(encoder_device, non_blocking=True)
-                if self.freeze_encoder:
+                if self.encoder_frozen:
                     with torch.no_grad():
                         embeddings.append(self.encoder(window_batch))
                 elif self.training:

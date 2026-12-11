@@ -299,7 +299,7 @@ def collate_task_bags(batch):
 
 def get_subject_splits():
     """Return subject-level train, validation, and test splits."""
-    train_subjects = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 17]
+    train_subjects = [1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 17]
     val_subjects = [10, 14, 16]
     test_subjects = [11, 18, 19]
     return train_subjects, val_subjects, test_subjects
@@ -314,9 +314,25 @@ def build_datasets(
     rgb_format=True,
     normalization_mean=None,
     normalization_std=None,
+    subject_splits=None,
 ):
     """Build subject-disjoint train, validation, and test task-bag datasets."""
-    train_subjects, val_subjects, test_subjects = get_subject_splits()
+    if subject_splits is None:
+        subject_splits = get_subject_splits()
+    if len(subject_splits) != 3:
+        raise ValueError("subject_splits must contain train, validation, and test subjects")
+
+    train_subjects, val_subjects, test_subjects = subject_splits
+    subject_sets = [
+        {str(subject) for subject in subjects}
+        for subjects in (train_subjects, val_subjects, test_subjects)
+    ]
+    if (
+        subject_sets[0] & subject_sets[1]
+        or subject_sets[0] & subject_sets[2]
+        or subject_sets[1] & subject_sets[2]
+    ):
+        raise ValueError("Train, validation, and test subjects must be disjoint")
 
     train_transform = v2.Compose([
         v2.RandomResizedCrop(
