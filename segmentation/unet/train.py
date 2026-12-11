@@ -11,7 +11,7 @@ from monai.metrics import DiceMetric
 import wandb
 
 from datasets.openeds import train_dl, val_dl, test_dl
-from earlystopper.earlystopper import EarlyStopping
+from utilities.earlystopper import EarlyStopping
 
 if __name__ == "__main__":
     wandb.login()
