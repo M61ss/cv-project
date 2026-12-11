@@ -7,7 +7,7 @@ A short guide to running the scripts in this branch.
 - Python 3.9 or later
 - A CUDA-capable GPU (recommended; the scripts fall back to the CPU automatically)
 - A [Weights & Biases](https://wandb.ai) account: every training script logs its runs there
-- MATLAB, only to run `colet-dumper.m`
+- MATLAB, only to run `datasets/colet-dumper.m`
 
 Install the Python dependencies:
 
@@ -48,7 +48,7 @@ Two datasets need a preprocessing step before training.
 python3 -m utilities.video2frame
 ```
 
-**COLET**: run `colet-dumper.m` in MATLAB from the folder containing `data_v3.mat`. It exports the data to CSV files (`subject_info.csv`, `gaze_dataset.csv`, `pupil_dataset.csv`, `blinks_dataset.csv`, `annotation_dataset.csv`). Move them into the folder set as `colet_path`.
+**COLET**: run `datasets/colet-dumper.m` in MATLAB from the folder containing `data_v3.mat`. It exports the data to CSV files (`subject_info.csv`, `gaze_dataset.csv`, `pupil_dataset.csv`, `blinks_dataset.csv`, `annotation_dataset.csv`). Move them into the folder set as `colet_path`.
 
 ## IREye4Task dataset
 
@@ -86,9 +86,9 @@ The hyperparameters are defined in the `config` dictionary at the beginning of e
 
 | Notebook | Purpose |
 |----------|---------|
-| `openEDS-inspector.ipynb` | Exploration of the OpenEDS dataset |
-| `ireye-inspector.ipynb` | Exploration of the IREye4Task dataset |
-| `colet-inspector.ipynb` | Exploration of the COLET dataset |
+| `datasets/openeds-explorer.ipynb` | Exploration of the OpenEDS dataset |
+| `datasets/ireye-explorer.ipynb` | Exploration of the IREye4Task dataset and of its samples for a training configuration |
+| `datasets/colet-explorer.ipynb` | Exploration of the COLET dataset |
 | `segmentation/unet/plots.ipynb` | Plots of the UNet results |
 
 ## Troubleshooting
