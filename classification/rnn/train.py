@@ -119,8 +119,8 @@ if __name__ == "__main__":
     early_stop = EarlyStopping(delta=config.early_stop_delta, patience=config.early_stop_patience, verbose=True)
 
     # Weights are saved in classification/rnn/checkpoints, wherever the script is launched from
-    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
-    WEIGHTS_PATH.mkdir(exist_ok=True)
+    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints' / f'{run.name}.pth'
+    WEIGHTS_PATH.parent.mkdir(exist_ok=True)
 
     best_val_loss = float('inf')
     best_val_loss_epoch = -1
@@ -157,6 +157,8 @@ if __name__ == "__main__":
             model.eval()
 
             val_loss = 0
+            val_pred = torch.empty(0)
+            val_true = torch.empty(0)
             for x, y in val_dl:
                 x = x.to(device)
                 y = y.float().unsqueeze(-1).to(device)
@@ -164,15 +166,22 @@ if __name__ == "__main__":
                 y_pred = model(x)
                 loss = loss_fn(y_pred, y)
                 val_loss += loss.item()
+                val_pred = torch.concat([val_pred, torch.round(torch.sigmoid(y_pred.cpu()))])
+                val_true = torch.concat([val_true, y.cpu()])
 
             val_loss /= len(val_dl.dataset)
             print(f"\tAverage validation loss: {val_loss:.4f}")
-            run.log({'validation_loss': val_loss})
+            run.log({
+                'validation_loss': val_loss,
+                'validation_accuracy': accuracy_score(val_true, val_pred),
+                'validation_precision': precision_score(val_true, val_pred, zero_division=0),
+                'validation_recall': recall_score(val_true, val_pred, zero_division=0),
+            })
 
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 best_val_loss_epoch = epoch + 1
-                torch.save(model.state_dict(), WEIGHTS_PATH / f'{run.name}.pth')
+                torch.save(model.state_dict(), WEIGHTS_PATH)
 
             early_stop.check_early_stop(val_loss)
 
@@ -185,9 +194,12 @@ if __name__ == "__main__":
     print(f"TRAINING COMPLETED!")
     print(f"best_metric: {best_val_loss:.4f} at epoch: {best_val_loss_epoch}")
 
+    print('-' * 20)
+    print('TEST (with best weights)')
     with torch.no_grad():
         test_dl = DataLoader(test_dataset, batch_size=config.batch_size, num_workers=config.num_workers)
 
+        model.load_state_dict(torch.load(WEIGHTS_PATH, weights_only=True))
         model.eval()
 
         y_pred = torch.empty(0)

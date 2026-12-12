@@ -70,8 +70,8 @@ if __name__ == "__main__":
     optimizer = Adam(model.parameters(), lr=config.learning_rate)
 
     # Weights are saved in segmentation/unet/checkpoints, wherever the script is launched from
-    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints'
-    WEIGHTS_PATH.mkdir(exist_ok=True)
+    WEIGHTS_PATH = Path(__file__).parent / 'checkpoints' / f'{run.name}.pth'
+    WEIGHTS_PATH.parent.mkdir(exist_ok=True)
 
     best_val_loss = float('inf')
     best_val_loss_epoch = -1
@@ -126,7 +126,7 @@ if __name__ == "__main__":
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 best_val_loss_epoch = epoch + 1
-                torch.save(model.state_dict(), WEIGHTS_PATH / f'{run.name}.pth')
+                torch.save(model.state_dict(), WEIGHTS_PATH)
 
             if early_stop.stop_training:
                 print('#' * 20)
@@ -136,19 +136,17 @@ if __name__ == "__main__":
 
     print(f"TRAIN COMPLETED!")
     print(f"best_metric: {best_val_loss:.4f} at epoch: {best_val_loss_epoch}")
-    print('\n')
-    print('@' * 20)
-    print('Proceed with test...')
-    print('\n\n')
-
 
     dice_metric = DiceMetric(
         num_classes=model.out_channels
     )
 
+    print('-' * 20)
+    print('TEST (with best weights)')
     with torch.no_grad():
-        model.eval()    
-        
+        model.load_state_dict(torch.load(WEIGHTS_PATH, weights_only=True))
+        model.eval()
+
         test_num_batches = ceil(len(test_dl.dataset) / float(test_dl.batch_size))
         test_loss = 0
 
